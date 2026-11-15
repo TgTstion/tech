@@ -1,0 +1,14 @@
+package com.example.techtech
+
+data class WordCard(
+    val word: String,
+    val transcription: String,
+    val meaning: String,
+    val level: String, // formal / neutral / informal / slang
+    val example1: String,
+    val example2: String,
+    val antiExample: String,
+    val antiNote: String,
+    val topic: String = "",
+    val status: String = "new" // new / learned / repeat
+)
