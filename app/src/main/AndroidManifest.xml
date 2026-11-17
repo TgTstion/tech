@@ -12,6 +12,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Techtech"
         tools:targetApi="31">
+        <activity
+            android:name=".SentenceActivity"
+            android:exported="false"
+            android:label="SentenceActivity"
+            android:theme="@style/Theme.Techtech" />
     </application>
 
 </manifest>
