@@ -17,6 +17,11 @@
             android:exported="false"
             android:label="SentenceActivity"
             android:theme="@style/Theme.Techtech" />
+        <activity
+            android:name=".CardsActivity"
+            android:exported="false"
+            android:label="CardsActivity"
+            android:theme="@style/Theme.Techtech" />
     </application>
 
 </manifest>

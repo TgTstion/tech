@@ -1,0 +1,363 @@
+package com.example.techtech
+
+import android.content.Context
+import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.net.Uri
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.techtech.ui.theme.AntiRed
+import com.example.techtech.ui.theme.FormalColor
+import com.example.techtech.ui.theme.InformalColor
+import com.example.techtech.ui.theme.NeutralColor
+import com.example.techtech.ui.theme.SlangColor
+import com.example.techtech.ui.theme.TechtechTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sqrt
+
+class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+
+    var tts: TextToSpeech? = null
+    var ttsReady = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        tts = TextToSpeech(this, this)
+
+        val mode = intent.getStringExtra("mode") ?: "all"
+        val topic = intent.getStringExtra("topic") ?: ""
+
+        setContent {
+            TechtechTheme {
+                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                    CardsScreen(
+                        mode = mode,
+                        topic = topic,
+                        speak = { speak(it) },
+                        goBack = { finish() },
+                        modifier = Modifier.padding(innerPadding)
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            tts?.language = Locale.UK
+            ttsReady = true
+        }
+    }
+
+    fun speak(text: String) {
+        if (ttsReady) {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word")
+        } else {
+            Toast.makeText(this, "TTS not ready", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+}
+
+@Composable
+fun CardsScreen(
+    mode: String,
+    topic: String,
+    speak: (String) -> Unit,
+    goBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val cards = remember { mutableStateListOf<WordCard>() }
+    var index by remember { mutableIntStateOf(0) }
+    var loaded by remember { mutableStateOf(false) }
+    var learned by remember { mutableIntStateOf(0) }
+    var repeat by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        val all = withContext(Dispatchers.IO) { CardStorage.load(context) }
+        if (mode == "deck") {
+            cards.addAll(all.filter { it.topic == topic && it.status != "learned" })
+        } else {
+            cards.addAll(all)
+        }
+        loaded = true
+    }
+
+    fun markLearned() {
+        if (index >= cards.size) return
+        val c = cards[index]
+        cards[index] = c.copy(status = "learned")
+        learned++
+        index++
+        scope.launch(Dispatchers.IO) { CardStorage.updateStatus(context, c.word, "learned") }
+    }
+
+    // put the card at the end so it shows up again
+    fun markRepeat() {
+        if (index >= cards.size) return
+        val c = cards.removeAt(index)
+        cards.add(c.copy(status = "repeat"))
+        repeat++
+        scope.launch(Dispatchers.IO) { CardStorage.updateStatus(context, c.word, "repeat") }
+    }
+
+    fun shuffle() {
+        val list = cards.shuffled()
+        cards.clear()
+        cards.addAll(list)
+        index = 0
+        Toast.makeText(context, "Shuffled", Toast.LENGTH_SHORT).show()
+    }
+
+    DisposableEffect(Unit) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        val proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+
+        var tilted = false
+        var lastShake = 0L
+        var wasNear = false
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (event.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+                    val x = event.values[0]
+                    val y = event.values[1]
+                    val z = event.values[2]
+                    val total = sqrt(x * x + y * y + z * z)
+
+                    if (total > 25 && System.currentTimeMillis() - lastShake > 1000) {
+                        lastShake = System.currentTimeMillis()
+                        shuffle()
+                    }
+
+                    // x goes negative when the phone tilts right, positive when it tilts left
+                    if (!tilted && total < 12) {
+                        if (x < -7) {
+                            tilted = true
+                            markLearned()
+                        } else if (x > 7) {
+                            tilted = true
+                            markRepeat()
+                        }
+                    }
+                    if (abs(x) < 3) tilted = false
+                }
+
+                if (event.sensor.type == Sensor.TYPE_PROXIMITY) {
+                    val near = event.values[0] < event.sensor.maximumRange
+                    if (near && !wasNear && index < cards.size) {
+                        speak(cards[index].word)
+                    }
+                    wasNear = near
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
+        if (accelerometer != null) {
+            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        }
+        if (proximity != null) {
+            sensorManager.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+
+        onDispose {
+            sensorManager.unregisterListener(listener)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = goBack) { Text("< Back") }
+            Text(
+                if (mode == "deck") topic else "Review all",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            if (index < cards.size) Text("${index + 1}/${cards.size}")
+        }
+        Text(
+            "Tilt right = learned, tilt left = repeat, shake = shuffle, phone to ear = listen",
+            fontSize = 12.sp,
+            color = Color.Gray
+        )
+        Spacer(Modifier.height(8.dp))
+
+        if (!loaded) {
+            Text("Loading...")
+        } else if (cards.isEmpty()) {
+            Text("No cards yet, go back and save some first")
+        } else if (index >= cards.size) {
+            Text("Done!", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text("Learned: $learned   Repeat: $repeat")
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = { index = 0 }) { Text("Go again") }
+            OutlinedButton(onClick = goBack) { Text("Back") }
+        } else {
+            val card = cards[index]
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                WordCardView(card)
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { markRepeat() }, modifier = Modifier.weight(1f)) { Text("Repeat") }
+                Button(onClick = { markLearned() }, modifier = Modifier.weight(1f)) { Text("Learned") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { speak(card.word) }, modifier = Modifier.weight(1f)) { Text("Listen") }
+                OutlinedButton(onClick = { shuffle() }, modifier = Modifier.weight(1f)) { Text("Shuffle") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        val text = card.word + " " + card.transcription + " - " + card.meaning +
+                                "\n\nExample: " + card.example1 +
+                                "\nDon't say: " + card.antiExample +
+                                "\n\n(from techtech app)"
+                        val sendIntent = Intent(Intent.ACTION_SEND)
+                        sendIntent.putExtra(Intent.EXTRA_TEXT, text)
+                        sendIntent.type = "text/plain"
+                        context.startActivity(Intent.createChooser(sendIntent, "Share card"))
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Share") }
+                OutlinedButton(
+                    onClick = {
+                        val url = "https://youglish.com/pronounce/" + Uri.encode(card.word) + "/english"
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Can't open browser", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("YouGlish") }
+            }
+            Button(
+                onClick = {
+                    val intent = Intent(context, SentenceActivity::class.java)
+                    intent.putExtra("word", card.word)
+                    intent.putExtra("example", card.example1)
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Write my own sentence")
+            }
+        }
+    }
+}
+
+@Composable
+fun WordCardView(card: WordCard) {
+    val levelColor = when (card.level) {
+        "formal" -> FormalColor
+        "neutral" -> NeutralColor
+        "informal" -> InformalColor
+        else -> SlangColor
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(card.word, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text(
+                    card.level,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .background(levelColor, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+            Text(card.transcription, color = Color.Gray)
+            Spacer(Modifier.height(8.dp))
+            Text(card.meaning, fontSize = 17.sp)
+
+            Spacer(Modifier.height(12.dp))
+            Text("Examples", fontWeight = FontWeight.Bold)
+            Text("1. " + card.example1)
+            Text("2. " + card.example2)
+
+            Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AntiRed, RoundedCornerShape(8.dp))
+                    .padding(10.dp)
+            ) {
+                Text("Don't say it like this", fontWeight = FontWeight.Bold, color = SlangColor)
+                Text(card.antiExample, fontStyle = FontStyle.Italic, color = Color.Black)
+                Text(card.antiNote, fontSize = 13.sp, color = Color.DarkGray)
+            }
+        }
+    }
+}
