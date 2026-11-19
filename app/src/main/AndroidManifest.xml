@@ -28,6 +28,7 @@
             android:name=".CardsActivity"
             android:exported="false"
             android:label="CardsActivity"
+            android:screenOrientation="portrait"
             android:theme="@style/Theme.Techtech" />
         <activity
             android:name=".MainActivity"
