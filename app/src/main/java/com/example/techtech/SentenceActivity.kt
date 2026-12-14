@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -42,31 +44,43 @@ import com.example.techtech.ui.theme.GoodGreen
 import com.example.techtech.ui.theme.NeutralColor
 import com.example.techtech.ui.theme.SlangColor
 import com.example.techtech.ui.theme.TechtechTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class SentenceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        val cardId = intent.getLongExtra("card_id", 0)
         val word = intent.getStringExtra("word") ?: ""
         val example = intent.getStringExtra("example") ?: ""
 
         setContent {
             TechtechTheme {
-                SentenceScreen(word, example, goBack = { finish() })
+                SentenceScreen(cardId, word, example, goBack = { finish() })
             }
         }
     }
 }
 
 @Composable
-fun SentenceScreen(word: String, example: String, goBack: () -> Unit) {
+fun SentenceScreen(cardId: Long, word: String, example: String, goBack: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var sentence by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var problems by remember { mutableStateOf<List<String>?>(null) }
+    var history by remember { mutableStateOf(listOf<SentenceAttempt>()) }
+
+    LaunchedEffect(cardId) {
+        history = withContext(Dispatchers.IO) { DBHelper.get(context).getSentences(cardId) }
+    }
 
     Scaffold(topBar = { TopBar("My sentence", onBack = goBack) }) { innerPadding ->
         Column(
@@ -104,7 +118,13 @@ fun SentenceScreen(word: String, example: String, goBack: () -> Unit) {
                     scope.launch {
                         checking = true
                         delay(500)
-                        problems = SentenceChecker.check(sentence, word)
+                        val text = sentence.trim()
+                        val result = SentenceChecker.check(text, word)
+                        withContext(Dispatchers.IO) {
+                            DBHelper.get(context).addSentence(cardId, text, result.size)
+                            history = DBHelper.get(context).getSentences(cardId)
+                        }
+                        problems = result
                         checking = false
                     }
                 },
@@ -125,7 +145,32 @@ fun SentenceScreen(word: String, example: String, goBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 ResultCard(p)
             }
+
+            if (history.isNotEmpty()) {
+                Spacer(Modifier.height(24.dp))
+                Text("Your earlier sentences", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                for (h in history) {
+                    HistoryRow(h)
+                }
+            }
         }
+    }
+}
+
+@Composable
+fun HistoryRow(h: SentenceAttempt) {
+    val date = SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(h.createdAt))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(h.text)
+            Text(date, fontSize = 12.sp, color = Color.Gray)
+        }
+        Text(
+            if (h.problems == 0) "OK" else "${h.problems} to fix",
+            color = if (h.problems == 0) NeutralColor else SlangColor,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp
+        )
     }
 }
 

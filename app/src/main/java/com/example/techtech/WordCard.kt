@@ -16,3 +16,5 @@ data class WordCard(
 )
 
 data class Deck(val id: Long, val topic: String, val total: Int, val learned: Int)
+
+data class SentenceAttempt(val id: Long, val text: String, val problems: Int, val createdAt: Long)

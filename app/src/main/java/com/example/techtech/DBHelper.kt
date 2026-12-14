@@ -14,10 +14,10 @@ class DBHelper private constructor(private val context: Context) :
 
     companion object {
         const val DB_NAME = "techtech.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
 
         private const val CARD_COLUMNS = "c.id, c.word, c.transcription, c.meaning, c.level, c.example1, " +
-                "c.example2, c.anti_example, c.anti_note, c.status, d.topic"
+                "c.example2, c.anti_example, c.anti_note, c.status, d.topic, c.times_seen"
 
         @Volatile
         private var instance: DBHelper? = null
@@ -53,10 +53,28 @@ class DBHelper private constructor(private val context: Context) :
         )
         db.execSQL("CREATE INDEX idx_cards_deck ON cards(deck_id)")
 
+        // the tables above are version 1, the upgrade code adds the rest,
+        // so a new install ends up exactly the same as an upgraded one
+        onUpgrade(db, 1, DB_VERSION)
+
         importOldFile(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            // version 2: remember how often a card was seen + save the user's own sentences
+            db.execSQL("ALTER TABLE cards ADD COLUMN times_seen INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE cards ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE TABLE sentences (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                        "card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE, " +
+                        "text TEXT NOT NULL, " +
+                        "problems INTEGER NOT NULL, " +
+                        "created_at INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX idx_sentences_card ON sentences(card_id)")
+        }
     }
 
     // milestone 1 saved cards in a txt file, move them into the db once and delete the file
@@ -111,7 +129,8 @@ class DBHelper private constructor(private val context: Context) :
             antiExample = c.getString(7) ?: "",
             antiNote = c.getString(8) ?: "",
             status = c.getString(9),
-            topic = c.getString(10)
+            topic = c.getString(10),
+            timesSeen = c.getInt(11)
         )
     }
 
@@ -132,7 +151,8 @@ class DBHelper private constructor(private val context: Context) :
         return added
     }
 
-    // repeat cards first, then new ones, learned ones at the end
+    // repeat cards first, then new ones, learned ones at the end.
+    // inside each group the card you haven't seen for the longest comes first
     fun getCards(deckId: Long? = null): List<WordCard> {
         var sql = "SELECT $CARD_COLUMNS FROM cards c JOIN decks d ON c.deck_id = d.id"
         var args: Array<String>? = null
@@ -140,7 +160,7 @@ class DBHelper private constructor(private val context: Context) :
             sql += " WHERE c.deck_id = ?"
             args = arrayOf(deckId.toString())
         }
-        sql += " ORDER BY CASE c.status WHEN 'repeat' THEN 0 WHEN 'new' THEN 1 ELSE 2 END, c.id"
+        sql += " ORDER BY CASE c.status WHEN 'repeat' THEN 0 WHEN 'new' THEN 1 ELSE 2 END, c.last_seen, c.id"
 
         val list = mutableListOf<WordCard>()
         readableDatabase.rawQuery(sql, args).use { c ->
@@ -185,7 +205,32 @@ class DBHelper private constructor(private val context: Context) :
     }
 
     fun updateStatus(cardId: Long, status: String) {
-        writableDatabase.execSQL("UPDATE cards SET status = ? WHERE id = ?", arrayOf(status, cardId))
+        writableDatabase.execSQL(
+            "UPDATE cards SET status = ?, times_seen = times_seen + 1, last_seen = ? WHERE id = ?",
+            arrayOf(status, System.currentTimeMillis(), cardId)
+        )
+    }
+
+    fun addSentence(cardId: Long, text: String, problems: Int) {
+        val values = ContentValues()
+        values.put("card_id", cardId)
+        values.put("text", text)
+        values.put("problems", problems)
+        values.put("created_at", System.currentTimeMillis())
+        writableDatabase.insert("sentences", null, values)
+    }
+
+    fun getSentences(cardId: Long): List<SentenceAttempt> {
+        val list = mutableListOf<SentenceAttempt>()
+        readableDatabase.rawQuery(
+            "SELECT id, text, problems, created_at FROM sentences WHERE card_id = ? ORDER BY created_at DESC LIMIT 20",
+            arrayOf(cardId.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(SentenceAttempt(c.getLong(0), c.getString(1), c.getInt(2), c.getLong(3)))
+            }
+        }
+        return list
     }
 
     fun deleteCard(cardId: Long) {
@@ -201,6 +246,7 @@ class DBHelper private constructor(private val context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
+            db.delete("sentences", null, null)
             db.delete("cards", null, null)
             db.delete("decks", null, null)
             db.setTransactionSuccessful()
