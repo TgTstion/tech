@@ -209,7 +209,9 @@ fun DeckItem(
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { if (deck.total == 0) 0f else deck.learned.toFloat() / deck.total },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.primaryContainer
             )
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 TextButton(onClick = onExpand) {

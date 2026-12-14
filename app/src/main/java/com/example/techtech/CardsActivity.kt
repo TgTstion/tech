@@ -292,8 +292,10 @@ fun CardsScreen(
                 val card = cards[index]
 
                 LinearProgressIndicator(
-                    progress = { index.toFloat() / cards.size },
-                    modifier = Modifier.fillMaxWidth()
+                    progress = { (index + 1).toFloat() / cards.size },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.primaryContainer
                 )
                 Text(
                     sensorHint(config),
