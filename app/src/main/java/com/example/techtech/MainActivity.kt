@@ -147,7 +147,11 @@ fun GenerateScreen(savedCount: Int, onSaved: () -> Unit, modifier: Modifier = Mo
                     scope.launch {
                         loading = true
                         delay(1000) // fake loading for now, will be an api call later
-                        val result = FakeGenerator.generate(t, count.toInt())
+                        val found = WordBank.findTopic(WordBank.getTopics(context), t)
+                        val result = if (found != null) WordBank.pickWords(found, count.toInt(), emptySet()) else emptyList()
+                        if (found == null) {
+                            Toast.makeText(context, "No words for this topic yet", Toast.LENGTH_SHORT).show()
+                        }
                         cards.clear()
                         cards.addAll(result)
                         checked.clear()
