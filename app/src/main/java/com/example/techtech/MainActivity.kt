@@ -207,21 +207,27 @@ fun MainScreen(savedCount: Int, learnedCount: Int, onSaved: () -> Unit) {
                                         val found = withContext(Dispatchers.IO) {
                                             WordBank.findTopic(WordBank.getTopics(context), t)
                                         }
-                                        if (found == null) {
-                                            loading = false
-                                            snackbar.showSnackbar("No words for \"$t\" yet, try one of the topics above")
-                                            return@launch
-                                        }
                                         val saved = withContext(Dispatchers.IO) { DBHelper.get(context).savedWords() }
-                                        val result = WordBank.pickWords(found, count.toInt(), saved)
+                                        val result: List<WordCard>
+                                        val name: String
+                                        if (found != null) {
+                                            result = WordBank.pickWords(found, count.toInt(), saved)
+                                            name = found.name
+                                        } else {
+                                            // not in our word bank, get words from the internet
+                                            name = t.replaceFirstChar { it.uppercase() }
+                                            result = OnlineWords.generate(name, count.toInt(), saved)
+                                        }
                                         generated.clear()
                                         generated.addAll(result)
                                         checked.clear()
                                         checked.addAll(result.map { it.word })
-                                        deckName = found.name
+                                        deckName = name
                                         loading = false
-                                        if (result.isEmpty()) {
-                                            snackbar.showSnackbar("You already saved all words from ${found.name}!")
+                                        if (result.isEmpty() && found != null) {
+                                            snackbar.showSnackbar("You already saved all words from $name!")
+                                        } else if (result.isEmpty()) {
+                                            snackbar.showSnackbar("Couldn't get words for \"$t\", check your internet or try another topic")
                                         }
                                     }
                                 }
