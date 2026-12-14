@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -132,6 +133,9 @@ fun MainScreen(savedCount: Int, learnedCount: Int, onSaved: () -> Unit) {
             TopBar(title = "techtech") {
                 IconButton(onClick = { context.startActivity(Intent(context, LibraryActivity::class.java)) }) {
                     Icon(Icons.AutoMirrored.Filled.List, contentDescription = "My decks")
+                }
+                IconButton(onClick = { context.startActivity(Intent(context, SettingsActivity::class.java)) }) {
+                    Icon(Icons.Filled.Settings, contentDescription = "Settings")
                 }
             }
         },

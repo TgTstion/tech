@@ -2,11 +2,13 @@ package com.example.techtech
 
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
@@ -50,6 +52,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,14 +70,20 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+// what the sensors should do, null while the screen is paused (= sensors off)
+data class SensorConfig(val gestures: Boolean, val earSpeak: Boolean, val tilt: Float, val slow: Boolean)
+
 class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private lateinit var prefs: Prefs
+    private val sensorConfig = mutableStateOf<SensorConfig?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        prefs = Prefs(this)
         tts = TextToSpeech(this, this)
 
         val mode = intent.getStringExtra("mode") ?: "all"
@@ -87,6 +96,7 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     mode = mode,
                     deckId = deckId,
                     title = if (mode == "deck") title else "Review all",
+                    config = sensorConfig.value,
                     speak = { speak(it) },
                     goBack = { finish() }
                 )
@@ -94,9 +104,36 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    // sensors only run while the screen is actually visible
+    override fun onResume() {
+        super.onResume()
+        sensorConfig.value = SensorConfig(
+            gestures = prefs.gestures,
+            earSpeak = prefs.earSpeak,
+            tilt = prefs.tilt,
+            slow = prefs.batterySaver && isBatteryLow()
+        )
+    }
+
+    override fun onPause() {
+        sensorConfig.value = null
+        super.onPause()
+    }
+
+    // ACTION_BATTERY_CHANGED is a sticky broadcast so we can just read the last value
+    private fun isBatteryLow(): Boolean {
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
+        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        if (level < 0 || scale <= 0) return false
+        return !charging && level * 100 / scale <= 15
+    }
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.UK
+            tts?.language = if (prefs.voice == "US") Locale.US else Locale.UK
             ttsReady = true
         }
     }
@@ -117,9 +154,18 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 }
 
 @Composable
-fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Unit, goBack: () -> Unit) {
+fun CardsScreen(
+    mode: String,
+    deckId: Long,
+    title: String,
+    config: SensorConfig?,
+    speak: (String) -> Unit,
+    goBack: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sensorManager = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val currentSpeak by rememberUpdatedState(speak)
 
     val cards = remember { mutableStateListOf<WordCard>() }
     var index by remember { mutableIntStateOf(0) }
@@ -162,8 +208,10 @@ fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Un
         Toast.makeText(context, "Shuffled", Toast.LENGTH_SHORT).show()
     }
 
-    DisposableEffect(Unit) {
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    // re-registers when the config changes (settings, pause/resume)
+    DisposableEffect(config) {
+        if (config == null) return@DisposableEffect onDispose { }
+
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         val proximity = sensorManager.getDefaultSensor(Sensor.TYPE_PROXIMITY)
 
@@ -186,10 +234,10 @@ fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Un
 
                     // x goes negative when the phone tilts right, positive when it tilts left
                     if (!tilted && total < 12) {
-                        if (x < -7) {
+                        if (x < -config.tilt) {
                             tilted = true
                             markLearned()
-                        } else if (x > 7) {
+                        } else if (x > config.tilt) {
                             tilted = true
                             markRepeat()
                         }
@@ -200,7 +248,7 @@ fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Un
                 if (event.sensor.type == Sensor.TYPE_PROXIMITY) {
                     val near = event.values[0] < event.sensor.maximumRange
                     if (near && !wasNear && index < cards.size) {
-                        speak(cards[index].word)
+                        currentSpeak(cards[index].word)
                     }
                     wasNear = near
                 }
@@ -209,10 +257,12 @@ fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Un
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
         }
 
-        if (accelerometer != null) {
-            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        if (config.gestures && accelerometer != null) {
+            // battery saver: NORMAL is slower than UI, tilting still works just a bit less snappy
+            val delay = if (config.slow) SensorManager.SENSOR_DELAY_NORMAL else SensorManager.SENSOR_DELAY_UI
+            sensorManager.registerListener(listener, accelerometer, delay)
         }
-        if (proximity != null) {
+        if (config.earSpeak && proximity != null) {
             sensorManager.registerListener(listener, proximity, SensorManager.SENSOR_DELAY_NORMAL)
         }
 
@@ -250,7 +300,7 @@ fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Un
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    "Tilt right = learned, tilt left = repeat, shake = shuffle, phone to ear = listen",
+                    sensorHint(config),
                     fontSize = 12.sp,
                     color = Color.Gray,
                     modifier = Modifier.padding(vertical = 8.dp)
@@ -322,6 +372,16 @@ fun FinishedView(learned: Int, repeat: Int, onAgain: () -> Unit, goBack: () -> U
             }
         }
     }
+}
+
+fun sensorHint(config: SensorConfig?): String {
+    if (config == null) return ""
+    var hint = ""
+    if (config.gestures) hint += "Tilt right = learned, tilt left = repeat, shake = shuffle. "
+    if (config.earSpeak) hint += "Phone to ear = listen. "
+    if (config.slow) hint += "(battery saver on)"
+    if (hint == "") hint = "Gestures are off, you can turn them on in settings"
+    return hint.trim()
 }
 
 fun shareCard(context: Context, card: WordCard) {

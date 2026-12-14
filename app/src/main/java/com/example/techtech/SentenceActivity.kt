@@ -120,9 +120,9 @@ fun SentenceScreen(cardId: Long, word: String, example: String, goBack: () -> Un
                         delay(500)
                         val text = sentence.trim()
                         val result = SentenceChecker.check(text, word)
-                        withContext(Dispatchers.IO) {
+                        history = withContext(Dispatchers.IO) {
                             DBHelper.get(context).addSentence(cardId, text, result.size)
-                            history = DBHelper.get(context).getSentences(cardId)
+                            DBHelper.get(context).getSentences(cardId)
                         }
                         problems = result
                         checking = false
