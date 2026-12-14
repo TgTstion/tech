@@ -104,7 +104,6 @@
         "irish",
         "ireland",
         "pub",
-        "slang",
         "everyday"
       ],
       "words": [
@@ -473,6 +472,103 @@
           "ex2": "Monday standups, IYKYK.",
           "anti": "(instructions for new staff) Log in with your ID, IYKYK.",
           "note": "It leaves people out on purpose, bad when you actually need to explain something."
+        }
+      ]
+    },
+    {
+      "name": "Travel & airport",
+      "keywords": [
+        "travel",
+        "airport",
+        "flight",
+        "flights",
+        "holiday",
+        "trip",
+        "tourist",
+        "passport",
+        "hotel",
+        "plane"
+      ],
+      "words": [
+        {
+          "word": "boarding pass",
+          "ipa": "/ˈbɔːdɪŋ pɑːs/",
+          "meaning": "the document you need to get on the plane",
+          "level": "neutral",
+          "ex1": "Have your boarding pass ready at the gate.",
+          "ex2": "I downloaded my boarding pass to my phone.",
+          "anti": "Can I see your boarding pass for the bus?",
+          "note": "Only for planes and ships. On a bus or train it's just a ticket."
+        },
+        {
+          "word": "layover",
+          "ipa": "/ˈleɪəʊvə/",
+          "meaning": "a stop between two flights",
+          "level": "neutral",
+          "ex1": "We have a three-hour layover in Amsterdam.",
+          "ex2": "Is the layover long enough to leave the airport?",
+          "anti": "I had a layover at my friend's house after the party.",
+          "note": "It's a stop on a journey. Staying the night at a friend's is 'staying over'."
+        },
+        {
+          "word": "check in",
+          "ipa": "/tʃek ˈɪn/",
+          "meaning": "to register at the airport or a hotel",
+          "level": "neutral",
+          "ex1": "We need to check in two hours before the flight.",
+          "ex2": "You can check in online the day before.",
+          "anti": "Can you check in my friend? She's feeling sick.",
+          "note": "'Check in' means register. To see if someone is OK, say 'check on'."
+        },
+        {
+          "word": "red-eye",
+          "ipa": "/ˈred aɪ/",
+          "meaning": "a flight that goes overnight",
+          "level": "informal",
+          "ex1": "I took the red-eye from New York, I'm wrecked.",
+          "ex2": "Red-eyes are cheaper but you won't sleep much.",
+          "anti": "My doctor said I have a red-eye from the flight.",
+          "note": "'The red-eye' is the night flight. If your eyes hurt, say 'my eyes are red'."
+        },
+        {
+          "word": "jet lag",
+          "ipa": "/ˈdʒet læɡ/",
+          "meaning": "tiredness after flying across time zones",
+          "level": "neutral",
+          "ex1": "I've got terrible jet lag after Tokyo.",
+          "ex2": "Get some sun in the morning to beat jet lag.",
+          "anti": "I have jet lag, I just took the train from Cork.",
+          "note": "Only after crossing time zones. A long train ride just makes you tired."
+        },
+        {
+          "word": "aisle seat",
+          "ipa": "/ˈaɪl siːt/",
+          "meaning": "the seat next to the corridor on a plane",
+          "level": "neutral",
+          "ex1": "Can I get an aisle seat, please?",
+          "ex2": "I always take the aisle seat so I can stretch my legs.",
+          "anti": "Could I have an isle seat, please? (in an email)",
+          "note": "'Aisle' (silent s) is the corridor, 'isle' is a small island."
+        },
+        {
+          "word": "hand luggage",
+          "ipa": "/ˈhænd lʌɡɪdʒ/",
+          "meaning": "the bag you take into the cabin with you",
+          "level": "neutral",
+          "ex1": "Liquids in hand luggage must be under 100 ml.",
+          "ex2": "Is this bag OK as hand luggage?",
+          "anti": "I have three hand luggages.",
+          "note": "Luggage is uncountable: say 'three bags' or 'three pieces of luggage'."
+        },
+        {
+          "word": "upgrade",
+          "ipa": "/ˈʌpɡreɪd/",
+          "meaning": "moving to a better class or room",
+          "level": "neutral",
+          "ex1": "We got a free upgrade to business class!",
+          "ex2": "Is there any chance of an upgrade?",
+          "anti": "(to the cabin crew) Upgrade me now, I'm tired.",
+          "note": "Demanding it rarely works. Ask politely and with a smile."
         }
       ]
     }

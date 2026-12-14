@@ -1,10 +1,14 @@
 package com.example.techtech
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.techtech.ui.theme.TechtechTheme
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +128,30 @@ fun MainScreen(savedCount: Int, learnedCount: Int, onSaved: () -> Unit) {
     val generated = remember { mutableStateListOf<WordCard>() }
     val checked = remember { mutableStateListOf<String>() }
     var topicNames by remember { mutableStateOf(listOf<String>()) }
+    var locating by remember { mutableStateOf(false) }
+    var nearTopics by remember { mutableStateOf(listOf<String>()) }
+    var placeName by remember { mutableStateOf("") }
+
+    fun findNearMe() {
+        scope.launch {
+            locating = true
+            val place = LocationHelper.getPlace(context)
+            locating = false
+            if (place == null) {
+                nearTopics = listOf("Travel & airport")
+                placeName = ""
+                snackbar.showSnackbar("Couldn't find your city, is location turned on?")
+            } else {
+                nearTopics = LocationHelper.topicsFor(place)
+                placeName = listOf(place.city, place.country).filter { it != "" }.joinToString(", ")
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) findNearMe()
+        else scope.launch { snackbar.showSnackbar("No location permission, you can still type a topic") }
+    }
 
     LaunchedEffect(Unit) {
         topicNames = withContext(Dispatchers.IO) { WordBank.getTopics(context).map { it.name } }
@@ -190,6 +220,30 @@ fun MainScreen(savedCount: Int, learnedCount: Int, onSaved: () -> Unit) {
                                     onClick = { topic = name },
                                     label = { Text(name) }
                                 )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val ok = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                                        PackageManager.PERMISSION_GRANTED
+                                if (ok) findNearMe() else permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                            },
+                            enabled = !locating
+                        ) {
+                            Icon(Icons.Filled.LocationOn, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (locating) "Finding you..." else "Words near me")
+                        }
+                        if (nearTopics.isNotEmpty()) {
+                            Text(
+                                if (placeName != "") "Near you ($placeName):" else "Suggested:",
+                                fontSize = 13.sp,
+                                color = Color.Gray
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (n in nearTopics) {
+                                    FilterChip(selected = topic == n, onClick = { topic = n }, label = { Text(n) })
+                                }
                             }
                         }
                         Spacer(Modifier.height(8.dp))

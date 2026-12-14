@@ -4,6 +4,8 @@
 
     <!-- for getting words for topics that are not in words.json -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- coarse is enough, we only need the city for the "words near me" topics -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- needed for text to speech on android 11+ -->
     <queries>
