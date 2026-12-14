@@ -13,7 +13,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,15 +21,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Create
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -45,15 +55,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.techtech.ui.theme.AntiRed
-import com.example.techtech.ui.theme.FormalColor
-import com.example.techtech.ui.theme.InformalColor
-import com.example.techtech.ui.theme.NeutralColor
-import com.example.techtech.ui.theme.SlangColor
 import com.example.techtech.ui.theme.TechtechTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -64,8 +69,8 @@ import kotlin.math.sqrt
 
 class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
-    var tts: TextToSpeech? = null
-    var ttsReady = false
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,19 +78,18 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
 
         val mode = intent.getStringExtra("mode") ?: "all"
-        val topic = intent.getStringExtra("topic") ?: ""
+        val deckId = intent.getLongExtra("deck_id", 0)
+        val title = intent.getStringExtra("title") ?: ""
 
         setContent {
             TechtechTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    CardsScreen(
-                        mode = mode,
-                        topic = topic,
-                        speak = { speak(it) },
-                        goBack = { finish() },
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                CardsScreen(
+                    mode = mode,
+                    deckId = deckId,
+                    title = if (mode == "deck") title else "Review all",
+                    speak = { speak(it) },
+                    goBack = { finish() }
+                )
             }
         }
     }
@@ -97,11 +101,11 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    fun speak(text: String) {
+    private fun speak(text: String) {
         if (ttsReady) {
             tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "word")
         } else {
-            Toast.makeText(this, "TTS not ready", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Voice is not ready yet", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -113,13 +117,7 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 }
 
 @Composable
-fun CardsScreen(
-    mode: String,
-    topic: String,
-    speak: (String) -> Unit,
-    goBack: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun CardsScreen(mode: String, deckId: Long, title: String, speak: (String) -> Unit, goBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -130,12 +128,10 @@ fun CardsScreen(
     var repeat by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        val all = withContext(Dispatchers.IO) { DBHelper.get(context).getCards() }
-        if (mode == "deck") {
-            cards.addAll(all.filter { it.topic == topic && it.status != "learned" })
-        } else {
-            cards.addAll(all)
+        val list = withContext(Dispatchers.IO) {
+            if (mode == "deck") DBHelper.get(context).getCards(deckId) else DBHelper.get(context).getCards()
         }
+        cards.addAll(list)
         loaded = true
     }
 
@@ -148,7 +144,7 @@ fun CardsScreen(
         scope.launch(Dispatchers.IO) { DBHelper.get(context).updateStatus(c.id, "learned") }
     }
 
-    // put the card at the end so it shows up again
+    // card goes to the end of the list so it comes up again this round
     fun markRepeat() {
         if (index >= cards.size) return
         val c = cards.removeAt(index)
@@ -158,6 +154,7 @@ fun CardsScreen(
     }
 
     fun shuffle() {
+        if (cards.size < 2) return
         val list = cards.shuffled()
         cards.clear()
         cards.addAll(list)
@@ -224,140 +221,128 @@ fun CardsScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = goBack) { Text("< Back") }
-            Text(
-                if (mode == "deck") topic else "Review all",
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            if (index < cards.size) Text("${index + 1}/${cards.size}")
+    Scaffold(
+        topBar = {
+            TopBar(title, onBack = goBack) {
+                if (index < cards.size) {
+                    Text("${index + 1} / ${cards.size}", modifier = Modifier.padding(end = 16.dp))
+                }
+            }
         }
-        Text(
-            "Tilt right = learned, tilt left = repeat, shake = shuffle, phone to ear = listen",
-            fontSize = 12.sp,
-            color = Color.Gray
-        )
-        Spacer(Modifier.height(8.dp))
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp)
+        ) {
+            if (!loaded) {
+                Text("Loading...")
+            } else if (cards.isEmpty()) {
+                EmptyState("No words here yet.\nGenerate a deck on the main screen first.", "Back", goBack)
+            } else if (index >= cards.size) {
+                FinishedView(learned, repeat, onAgain = { index = 0; learned = 0; repeat = 0 }, goBack = goBack)
+            } else {
+                val card = cards[index]
 
-        if (!loaded) {
-            Text("Loading...")
-        } else if (cards.isEmpty()) {
-            Text("No cards yet, go back and save some first")
-        } else if (index >= cards.size) {
-            Text("Done!", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-            Text("Learned: $learned   Repeat: $repeat")
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = { index = 0 }) { Text("Go again") }
-            OutlinedButton(onClick = goBack) { Text("Back") }
-        } else {
-            val card = cards[index]
+                LinearProgressIndicator(
+                    progress = { index.toFloat() / cards.size },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "Tilt right = learned, tilt left = repeat, shake = shuffle, phone to ear = listen",
+                    fontSize = 12.sp,
+                    color = Color.Gray,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                WordCardView(card)
-            }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    WordCardView(card)
+                }
 
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { markRepeat() }, modifier = Modifier.weight(1f)) { Text("Repeat") }
-                Button(onClick = { markLearned() }, modifier = Modifier.weight(1f)) { Text("Learned") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { speak(card.word) }, modifier = Modifier.weight(1f)) { Text("Listen") }
-                OutlinedButton(onClick = { shuffle() }, modifier = Modifier.weight(1f)) { Text("Shuffle") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        val text = card.word + " " + card.transcription + " - " + card.meaning +
-                                "\n\nExample: " + card.example1 +
-                                "\nDon't say: " + card.antiExample +
-                                "\n\n(from techtech app)"
-                        val sendIntent = Intent(Intent.ACTION_SEND)
-                        sendIntent.putExtra(Intent.EXTRA_TEXT, text)
-                        sendIntent.type = "text/plain"
-                        context.startActivity(Intent.createChooser(sendIntent, "Share card"))
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Share") }
-                OutlinedButton(
-                    onClick = {
-                        val url = "https://youglish.com/pronounce/" + Uri.encode(card.word) + "/english"
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Can't open browser", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("YouGlish") }
-            }
-            Button(
-                onClick = {
-                    val intent = Intent(context, SentenceActivity::class.java)
-                    intent.putExtra("word", card.word)
-                    intent.putExtra("example", card.example1)
-                    context.startActivity(intent)
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Write my own sentence")
+                Row(
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                ) {
+                    ActionButton(Icons.Filled.PlayArrow, "Listen") { speak(card.word) }
+                    ActionButton(Icons.Filled.Refresh, "Shuffle") { shuffle() }
+                    ActionButton(Icons.Filled.Share, "Share") { shareCard(context, card) }
+                    ActionButton(Icons.Filled.Search, "YouGlish") { openYouGlish(context, card.word) }
+                    ActionButton(Icons.Filled.Create, "Sentence") {
+                        context.startActivity(
+                            Intent(context, SentenceActivity::class.java)
+                                .putExtra("card_id", card.id)
+                                .putExtra("word", card.word)
+                                .putExtra("example", card.example1)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = { markRepeat() }, modifier = Modifier.weight(1f).height(52.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                        Text("Repeat")
+                    }
+                    Button(onClick = { markLearned() }, modifier = Modifier.weight(1f).height(52.dp)) {
+                        Text("Learned")
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-fun WordCardView(card: WordCard) {
-    val levelColor = when (card.level) {
-        "formal" -> FormalColor
-        "neutral" -> NeutralColor
-        "informal" -> InformalColor
-        else -> SlangColor
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(card.word, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(
-                    card.level,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .background(levelColor, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-            Text(card.transcription, color = Color.Gray)
+fun FinishedView(learned: Int, repeat: Int, onAgain: () -> Unit, goBack: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Round done!", fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Text(card.meaning, fontSize = 17.sp)
-
-            Spacer(Modifier.height(12.dp))
-            Text("Examples", fontWeight = FontWeight.Bold)
-            Text("1. " + card.example1)
-            Text("2. " + card.example2)
-
-            Spacer(Modifier.height(12.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(AntiRed, RoundedCornerShape(8.dp))
-                    .padding(10.dp)
-            ) {
-                Text("Don't say it like this", fontWeight = FontWeight.Bold, color = SlangColor)
-                Text(card.antiExample, fontStyle = FontStyle.Italic, color = Color.Black)
-                Text(card.antiNote, fontSize = 13.sp, color = Color.DarkGray)
+            Text("Learned: $learned\nTo repeat: $repeat", textAlign = TextAlign.Center, fontSize = 18.sp)
+            Spacer(Modifier.height(20.dp))
+            Row {
+                OutlinedButton(onClick = goBack) { Text("Back") }
+                Spacer(Modifier.width(12.dp))
+                Button(onClick = onAgain) { Text("Go again") }
             }
         }
+    }
+}
+
+fun shareCard(context: Context, card: WordCard) {
+    var text = card.word
+    if (card.transcription != "") text += " " + card.transcription
+    text += " - " + card.meaning
+    if (card.example1 != "") text += "\n\nExample: " + card.example1
+    if (card.antiExample != "") text += "\nDon't say: " + card.antiExample
+    text += "\n\n(sent from techtech)"
+
+    val intent = Intent(Intent.ACTION_SEND)
+        .putExtra(Intent.EXTRA_TEXT, text)
+        .setType("text/plain")
+    context.startActivity(Intent.createChooser(intent, "Share card"))
+}
+
+fun openYouGlish(context: Context, word: String) {
+    val url = "https://youglish.com/pronounce/" + Uri.encode(word) + "/english"
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (e: Exception) {
+        Toast.makeText(context, "Can't open the browser", Toast.LENGTH_SHORT).show()
     }
 }

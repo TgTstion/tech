@@ -1,56 +1,45 @@
 package com.example.techtech.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
+    primary = NavyLight,
+    onPrimary = Color(0xFF0B1E36),
+    primaryContainer = NavyDarkContainer,
+    onPrimaryContainer = Color.White,
     secondary = Mustard,
-    tertiary = Pink80
+    onSecondary = Color(0xFF2B1D00),
+    secondaryContainer = Color(0xFF5A4300),
+    background = DarkBg,
+    surface = DarkSurface
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = Navy,
-    secondary = Mustard,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
     onPrimary = Color.White,
-    onSecondary = Color.White,
-    onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-    */
+    primaryContainer = NavyContainer,
+    onPrimaryContainer = Color(0xFF0B1E36),
+    secondary = Mustard,
+    onSecondary = Color(0xFF2B1D00),
+    secondaryContainer = MustardContainer,
+    onSecondaryContainer = Color(0xFF3A2A00),
+    background = Cream,
+    surface = Color.White
 )
 
+// no dynamic colours, the app should look the same on every phone
 @Composable
 fun TechtechTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         typography = Typography,
         content = content
     )

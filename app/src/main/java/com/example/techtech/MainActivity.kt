@@ -1,9 +1,8 @@
 package com.example.techtech
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,26 +11,39 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,213 +54,273 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import com.example.techtech.ui.theme.TechtechTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
-    var savedCount = mutableIntStateOf(0)
+    private val savedCount = mutableIntStateOf(0)
+    private val learnedCount = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             TechtechTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    GenerateScreen(
-                        savedCount = savedCount.intValue,
-                        onSaved = { loadCount() },
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                MainScreen(
+                    savedCount = savedCount.intValue,
+                    learnedCount = learnedCount.intValue,
+                    onSaved = { loadStats() }
+                )
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        loadCount() // so the number is right after coming back from the cards
+        loadStats() // numbers change after practising
     }
 
-    fun loadCount() {
-        lifecycleScope.launch(Dispatchers.IO) {
-            val n = DBHelper.get(this@MainActivity).countCards()
-            Log.d("techtech", "saved cards: $n")
-            savedCount.intValue = n
+    private fun loadStats() {
+        lifecycleScope.launch {
+            val stats = withContext(Dispatchers.IO) { DBHelper.get(this@MainActivity).getStats() }
+            savedCount.intValue = stats.first
+            learnedCount.intValue = stats.second
         }
     }
+}
+
+fun openCards(context: Context, mode: String, deckId: Long = 0, title: String = "") {
+    context.startActivity(
+        Intent(context, CardsActivity::class.java)
+            .putExtra("mode", mode)
+            .putExtra("deck_id", deckId)
+            .putExtra("title", title)
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun GenerateScreen(savedCount: Int, onSaved: () -> Unit, modifier: Modifier = Modifier) {
+fun MainScreen(savedCount: Int, learnedCount: Int, onSaved: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
     var topic by remember { mutableStateOf("") }
     var count by remember { mutableFloatStateOf(5f) }
     var loading by remember { mutableStateOf(false) }
-    val cards = remember { mutableStateListOf<WordCard>() }
+    var deckName by remember { mutableStateOf("") }
+    val generated = remember { mutableStateListOf<WordCard>() }
     val checked = remember { mutableStateListOf<String>() }
-    var savedTopic by remember { mutableStateOf("") }
+    var topicNames by remember { mutableStateOf(listOf<String>()) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Text(
-            stringResource(R.string.app_name),
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(stringResource(R.string.tagline))
-        Spacer(Modifier.height(16.dp))
+    // topic names for the chips, read from the json file in the background
+    LaunchedEffect(Unit) {
+        topicNames = withContext(Dispatchers.IO) { WordBank.getTopics(context).map { it.name } }
+    }
 
-        OutlinedTextField(
-            value = topic,
-            onValueChange = { topic = it },
-            label = { Text("Topic") },
-            placeholder = { Text("e.g. DevOps terms") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(onClick = { topic = "DevOps terms" }, label = { Text("DevOps terms") })
-            AssistChip(onClick = { topic = "Dublin pub slang" }, label = { Text("Dublin pub slang") })
-            AssistChip(onClick = { topic = "Gaming chat" }, label = { Text("Gaming chat") })
-        }
-
-        Text("Number of words: " + count.toInt())
-        Slider(
-            value = count,
-            onValueChange = { count = it },
-            valueRange = 3f..6f,
-            steps = 2
-        )
-
-        Button(
-            onClick = {
-                val t = topic.trim()
-                if (t.length < 2 || t.length > 40) {
-                    Toast.makeText(context, "Topic must be 2-40 characters", Toast.LENGTH_SHORT).show()
-                } else {
-                    scope.launch {
-                        loading = true
-                        delay(1000) // fake loading for now, will be an api call later
-                        val found = WordBank.findTopic(WordBank.getTopics(context), t)
-                        val saved = withContext(Dispatchers.IO) { DBHelper.get(context).savedWords() }
-                        val result = if (found != null) WordBank.pickWords(found, count.toInt(), saved) else emptyList()
-                        if (found == null) {
-                            Toast.makeText(context, "No words for this topic yet", Toast.LENGTH_SHORT).show()
+    Scaffold(
+        topBar = {
+            TopBar(title = "techtech") {
+                IconButton(onClick = { context.startActivity(Intent(context, LibraryActivity::class.java)) }) {
+                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = "My decks")
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text("Learn words in real context", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (savedCount == 0) "Pick a topic below to make your first deck"
+                            else "$savedCount words saved, $learnedCount learned",
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { openCards(context, "all") }, enabled = savedCount > 0) {
+                            Text("Review all words")
                         }
-                        cards.clear()
-                        cards.addAll(result)
-                        checked.clear()
-                        for (c in result) checked.add(c.word)
-                        loading = false
                     }
                 }
-            },
-            enabled = !loading,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Generate")
-        }
+            }
 
-        if (loading) {
-            CircularProgressIndicator(modifier = Modifier.padding(8.dp))
-        }
-
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(cards) { card ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (checked.contains(card.word)) checked.remove(card.word)
-                            else checked.add(card.word)
-                        }
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Checkbox(
-                        checked = checked.contains(card.word),
-                        onCheckedChange = {
-                            if (it) checked.add(card.word) else checked.remove(card.word)
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("New deck", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = topic,
+                            onValueChange = { if (it.length <= 40) topic = it },
+                            label = { Text("Topic") },
+                            placeholder = { Text("e.g. DevOps terms, pub slang") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (name in topicNames) {
+                                FilterChip(
+                                    selected = topic == name,
+                                    onClick = { topic = name },
+                                    label = { Text(name) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("Number of words: ${count.toInt()}")
+                        Slider(value = count, onValueChange = { count = it }, valueRange = 3f..8f, steps = 4)
+
+                        Button(
+                            onClick = {
+                                val t = topic.trim()
+                                if (t.length < 2) {
+                                    scope.launch { snackbar.showSnackbar("Type a topic first") }
+                                } else {
+                                    scope.launch {
+                                        loading = true
+                                        val found = withContext(Dispatchers.IO) {
+                                            WordBank.findTopic(WordBank.getTopics(context), t)
+                                        }
+                                        if (found == null) {
+                                            loading = false
+                                            snackbar.showSnackbar("No words for \"$t\" yet, try one of the topics above")
+                                            return@launch
+                                        }
+                                        val saved = withContext(Dispatchers.IO) { DBHelper.get(context).savedWords() }
+                                        val result = WordBank.pickWords(found, count.toInt(), saved)
+                                        generated.clear()
+                                        generated.addAll(result)
+                                        checked.clear()
+                                        checked.addAll(result.map { it.word })
+                                        deckName = found.name
+                                        loading = false
+                                        if (result.isEmpty()) {
+                                            snackbar.showSnackbar("You already saved all words from ${found.name}!")
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (loading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text("Generate deck")
+                        }
+                    }
+                }
+            }
+
+            if (generated.isNotEmpty()) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "$deckName - pick your words (${checked.size}/${generated.size})",
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            if (checked.size == generated.size) checked.clear()
+                            else {
+                                checked.clear()
+                                checked.addAll(generated.map { it.word })
+                            }
+                        }) {
+                            Text(if (checked.size == generated.size) "None" else "All")
+                        }
+                    }
+                }
+
+                items(generated, key = { it.word }) { card ->
+                    GeneratedRow(
+                        card = card,
+                        isChecked = checked.contains(card.word),
+                        onToggle = {
+                            if (checked.contains(card.word)) checked.remove(card.word) else checked.add(card.word)
                         }
                     )
-                    Column {
-                        Text(card.word, fontWeight = FontWeight.Bold)
-                        Text(card.meaning + " (" + card.level + ")", fontSize = 13.sp)
+                }
+
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { generated.clear() }, modifier = Modifier.weight(1f)) {
+                            Text("Clear")
+                        }
+                        Button(
+                            onClick = {
+                                val toSave = generated.filter { checked.contains(it.word) }
+                                scope.launch {
+                                    val db = DBHelper.get(context)
+                                    val added = withContext(Dispatchers.IO) { db.saveCards(deckName, toSave) }
+                                    val deckId = withContext(Dispatchers.IO) { db.getDeckId(deckName) }
+                                    val name = deckName
+                                    generated.clear()
+                                    onSaved()
+                                    val res = snackbar.showSnackbar(
+                                        "Saved $added new words to $name",
+                                        actionLabel = "Practise"
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        openCards(context, "deck", deckId, name)
+                                    }
+                                }
+                            },
+                            enabled = checked.isNotEmpty(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Save (${checked.size})")
+                        }
                     }
                 }
-                HorizontalDivider()
             }
-        }
-
-        if (cards.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val toSave = cards.filter { checked.contains(it.word) }
-                        scope.launch {
-                            val added = withContext(Dispatchers.IO) {
-                                DBHelper.get(context).saveCards(toSave[0].topic, toSave)
-                            }
-                            Toast.makeText(context, "Saved $added cards", Toast.LENGTH_SHORT).show()
-                            savedTopic = toSave[0].topic
-                            onSaved()
-                        }
-                    },
-                    enabled = checked.size > 0,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Save (" + checked.size + ")")
-                }
-                OutlinedButton(
-                    onClick = {
-                        val intent = Intent(context, CardsActivity::class.java)
-                        intent.putExtra("mode", "deck")
-                        intent.putExtra("topic", savedTopic)
-                        context.startActivity(intent)
-                    },
-                    enabled = savedTopic != "",
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Practise deck")
-                }
-            }
-        }
-
-        OutlinedButton(
-            onClick = {
-                val intent = Intent(context, CardsActivity::class.java)
-                intent.putExtra("mode", "all")
-                context.startActivity(intent)
-            },
-            enabled = savedCount > 0,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Review all ($savedCount)")
         }
     }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun GenerateScreenPreview() {
-    TechtechTheme {
-        GenerateScreen(savedCount = 3, onSaved = {})
+fun GeneratedRow(card: WordCard, isChecked: Boolean, onToggle: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle() },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+            Checkbox(checked = isChecked, onCheckedChange = { onToggle() })
+            Column(modifier = Modifier.weight(1f)) {
+                Text(card.word, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(card.meaning, fontSize = 14.sp, color = Color.Gray)
+            }
+            LevelBadge(card.level)
+        }
     }
 }

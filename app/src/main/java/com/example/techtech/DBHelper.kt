@@ -171,11 +171,17 @@ class DBHelper private constructor(private val context: Context) :
         return set
     }
 
-    fun countCards(): Int {
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM cards", null).use { c ->
+    // first = all cards, second = learned
+    fun getStats(): Pair<Int, Int> {
+        val sql = "SELECT COUNT(*), SUM(CASE WHEN status = 'learned' THEN 1 ELSE 0 END) FROM cards"
+        readableDatabase.rawQuery(sql, null).use { c ->
             c.moveToFirst()
-            return c.getInt(0)
+            return Pair(c.getInt(0), c.getInt(1))
         }
+    }
+
+    fun getDeckId(topic: String): Long {
+        return deckId(writableDatabase, topic)
     }
 
     fun updateStatus(cardId: Long, status: String) {
