@@ -15,16 +15,23 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -57,17 +64,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.techtech.ui.theme.NeutralColor
+import com.example.techtech.ui.theme.SlangColor
 import com.example.techtech.ui.theme.TechtechTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 // null when the screen is paused -> no sensors
@@ -164,6 +177,7 @@ fun CardsScreen(
     val scope = rememberCoroutineScope()
     val sensorManager = remember { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
     val currentSpeak by rememberUpdatedState(speak)
+    val offsetX = remember { Animatable(0f) } // for swiping the card
 
     val cards = remember { mutableStateListOf<WordCard>() }
     var index by remember { mutableIntStateOf(0) }
@@ -304,12 +318,43 @@ fun CardsScreen(
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    WordCardView(card)
+                Box(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                            .graphicsLayer { rotationZ = offsetX.value / 40f }
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = {
+                                        scope.launch {
+                                            val x = offsetX.value
+                                            if (abs(x) > size.width / 3) {
+                                                // swiped far enough, card flies out
+                                                offsetX.animateTo(if (x > 0) size.width * 1.5f else -size.width * 1.5f, tween(200))
+                                                if (x > 0) markLearned() else markRepeat()
+                                                offsetX.snapTo(0f)
+                                            } else {
+                                                offsetX.animateTo(0f)
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = { scope.launch { offsetX.animateTo(0f) } },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        scope.launch { offsetX.snapTo(offsetX.value + dragAmount) }
+                                    }
+                                )
+                            }
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        WordCardView(card)
+                    }
+
+                    if (offsetX.value > 60f) {
+                        SwipeLabel("Learned", NeutralColor, Modifier.align(Alignment.TopStart))
+                    } else if (offsetX.value < -60f) {
+                        SwipeLabel("Repeat", SlangColor, Modifier.align(Alignment.TopEnd))
+                    }
                 }
 
                 Row(
@@ -372,13 +417,25 @@ fun FinishedView(learned: Int, repeat: Int, onAgain: () -> Unit, goBack: () -> U
     }
 }
 
+@Composable
+fun SwipeLabel(text: String, color: Color, modifier: Modifier) {
+    Text(
+        text,
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier
+            .padding(12.dp)
+            .background(color, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
 fun sensorHint(config: SensorConfig?): String {
-    if (config == null) return ""
-    var hint = ""
-    if (config.gestures) hint += "Tilt right = learned, tilt left = repeat, shake = shuffle. "
+    var hint = "Swipe right = learned, swipe left = repeat. "
+    if (config == null) return hint.trim()
+    if (config.gestures) hint += "Tilting works too, shake = shuffle. "
     if (config.earSpeak) hint += "Phone to ear = listen. "
     if (config.slow) hint += "(battery saver on)"
-    if (hint == "") hint = "Gestures are off, you can turn them on in settings"
     return hint.trim()
 }
 
