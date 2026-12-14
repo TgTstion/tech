@@ -130,7 +130,7 @@ fun CardsScreen(
     var repeat by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
-        val all = withContext(Dispatchers.IO) { CardStorage.load(context) }
+        val all = withContext(Dispatchers.IO) { DBHelper.get(context).getCards() }
         if (mode == "deck") {
             cards.addAll(all.filter { it.topic == topic && it.status != "learned" })
         } else {
@@ -145,7 +145,7 @@ fun CardsScreen(
         cards[index] = c.copy(status = "learned")
         learned++
         index++
-        scope.launch(Dispatchers.IO) { CardStorage.updateStatus(context, c.word, "learned") }
+        scope.launch(Dispatchers.IO) { DBHelper.get(context).updateStatus(c.id, "learned") }
     }
 
     // put the card at the end so it shows up again
@@ -154,7 +154,7 @@ fun CardsScreen(
         val c = cards.removeAt(index)
         cards.add(c.copy(status = "repeat"))
         repeat++
-        scope.launch(Dispatchers.IO) { CardStorage.updateStatus(context, c.word, "repeat") }
+        scope.launch(Dispatchers.IO) { DBHelper.get(context).updateStatus(c.id, "repeat") }
     }
 
     fun shuffle() {

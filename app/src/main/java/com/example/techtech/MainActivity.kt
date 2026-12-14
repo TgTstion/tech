@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
 
     fun loadCount() {
         lifecycleScope.launch(Dispatchers.IO) {
-            val n = CardStorage.load(this@MainActivity).size
+            val n = DBHelper.get(this@MainActivity).countCards()
             Log.d("techtech", "saved cards: $n")
             savedCount.intValue = n
         }
@@ -148,7 +148,8 @@ fun GenerateScreen(savedCount: Int, onSaved: () -> Unit, modifier: Modifier = Mo
                         loading = true
                         delay(1000) // fake loading for now, will be an api call later
                         val found = WordBank.findTopic(WordBank.getTopics(context), t)
-                        val result = if (found != null) WordBank.pickWords(found, count.toInt(), emptySet()) else emptyList()
+                        val saved = withContext(Dispatchers.IO) { DBHelper.get(context).savedWords() }
+                        val result = if (found != null) WordBank.pickWords(found, count.toInt(), saved) else emptyList()
                         if (found == null) {
                             Toast.makeText(context, "No words for this topic yet", Toast.LENGTH_SHORT).show()
                         }
@@ -203,7 +204,7 @@ fun GenerateScreen(savedCount: Int, onSaved: () -> Unit, modifier: Modifier = Mo
                         val toSave = cards.filter { checked.contains(it.word) }
                         scope.launch {
                             val added = withContext(Dispatchers.IO) {
-                                CardStorage.addCards(context, toSave)
+                                DBHelper.get(context).saveCards(toSave[0].topic, toSave)
                             }
                             Toast.makeText(context, "Saved $added cards", Toast.LENGTH_SHORT).show()
                             savedTopic = toSave[0].topic
