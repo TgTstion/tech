@@ -185,7 +185,6 @@ fun DeckItem(
     val scope = rememberCoroutineScope()
     var words by remember { mutableStateOf(listOf<WordCard>()) }
 
-    // only load the words when the deck is opened
     LaunchedEffect(expanded, deck.total) {
         if (expanded) {
             words = withContext(Dispatchers.IO) { DBHelper.get(context).getCards(deck.id) }

@@ -7,10 +7,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.File
 
-// SQLite database for decks and cards.
-// all functions here hit the disk so call them from Dispatchers.IO
-class DBHelper private constructor(private val context: Context) :
-    SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+// call these from Dispatchers.IO not the main thread!
+class DBHelper(val context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
 
     companion object {
         const val DB_NAME = "techtech.db"
@@ -19,20 +17,19 @@ class DBHelper private constructor(private val context: Context) :
         private const val CARD_COLUMNS = "c.id, c.word, c.transcription, c.meaning, c.level, c.example1, " +
                 "c.example2, c.anti_example, c.anti_note, c.status, d.topic, c.times_seen"
 
-        @Volatile
         private var instance: DBHelper? = null
 
-        // only one helper for the whole app
         fun get(context: Context): DBHelper {
-            return instance ?: synchronized(this) {
-                instance ?: DBHelper(context.applicationContext).also { instance = it }
+            if (instance == null) {
+                instance = DBHelper(context.applicationContext)
             }
+            return instance!!
         }
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
-        db.setForeignKeyConstraintsEnabled(true) // needed for ON DELETE CASCADE
+        db.setForeignKeyConstraintsEnabled(true) // otherwise ON DELETE CASCADE doesnt work
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -53,8 +50,7 @@ class DBHelper private constructor(private val context: Context) :
         )
         db.execSQL("CREATE INDEX idx_cards_deck ON cards(deck_id)")
 
-        // the tables above are version 1, the upgrade code adds the rest,
-        // so a new install ends up exactly the same as an upgraded one
+        // version 1 tables above, onUpgrade adds the version 2 stuff
         onUpgrade(db, 1, DB_VERSION)
 
         importOldFile(db)
@@ -62,7 +58,6 @@ class DBHelper private constructor(private val context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
-            // version 2: remember how often a card was seen + save the user's own sentences
             db.execSQL("ALTER TABLE cards ADD COLUMN times_seen INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE cards ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0")
             db.execSQL(
@@ -77,7 +72,7 @@ class DBHelper private constructor(private val context: Context) :
         }
     }
 
-    // milestone 1 saved cards in a txt file, move them into the db once and delete the file
+    // old txt file from milestone 1
     private fun importOldFile(db: SQLiteDatabase) {
         val file = File(context.filesDir, "saved_cards.txt")
         if (!file.exists()) return
@@ -113,7 +108,6 @@ class DBHelper private constructor(private val context: Context) :
         values.put("anti_example", card.antiExample)
         values.put("anti_note", card.antiNote)
         values.put("status", card.status)
-        // word is UNIQUE so a duplicate just gets skipped (returns -1)
         return db.insertWithOnConflict("cards", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
@@ -134,7 +128,6 @@ class DBHelper private constructor(private val context: Context) :
         )
     }
 
-    // saves all cards in one transaction, returns how many were actually new
     fun saveCards(topic: String, cards: List<WordCard>): Int {
         val db = writableDatabase
         var added = 0
@@ -151,8 +144,7 @@ class DBHelper private constructor(private val context: Context) :
         return added
     }
 
-    // repeat cards first, then new ones, learned ones at the end.
-    // inside each group the card you haven't seen for the longest comes first
+    // repeat first, then new, then learned
     fun getCards(deckId: Long? = null): List<WordCard> {
         var sql = "SELECT $CARD_COLUMNS FROM cards c JOIN decks d ON c.deck_id = d.id"
         var args: Array<String>? = null
@@ -191,7 +183,6 @@ class DBHelper private constructor(private val context: Context) :
         return set
     }
 
-    // first = all cards, second = learned
     fun getStats(): Pair<Int, Int> {
         val sql = "SELECT COUNT(*), SUM(CASE WHEN status = 'learned' THEN 1 ELSE 0 END) FROM cards"
         readableDatabase.rawQuery(sql, null).use { c ->
@@ -237,7 +228,6 @@ class DBHelper private constructor(private val context: Context) :
         writableDatabase.delete("cards", "id = ?", arrayOf(cardId.toString()))
     }
 
-    // cards of the deck get deleted too because of ON DELETE CASCADE
     fun deleteDeck(deckId: Long) {
         writableDatabase.delete("decks", "id = ?", arrayOf(deckId.toString()))
     }

@@ -1,5 +1,6 @@
 package com.example.techtech
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -53,27 +54,27 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val prefs = Prefs(this)
         val version = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
         setContent {
             TechtechTheme {
-                SettingsScreen(prefs, version, goBack = { finish() })
+                SettingsScreen(version, goBack = { finish() })
             }
         }
     }
 }
 
 @Composable
-fun SettingsScreen(prefs: Prefs, version: String, goBack: () -> Unit) {
+fun SettingsScreen(version: String, goBack: () -> Unit) {
     val context = LocalContext.current
+    val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    var gestures by remember { mutableStateOf(prefs.gestures) }
-    var earSpeak by remember { mutableStateOf(prefs.earSpeak) }
-    var tilt by remember { mutableFloatStateOf(prefs.tilt) }
-    var voice by remember { mutableStateOf(prefs.voice) }
-    var batterySaver by remember { mutableStateOf(prefs.batterySaver) }
+    var gestures by remember { mutableStateOf(sp.getBoolean("gestures", true)) }
+    var earSpeak by remember { mutableStateOf(sp.getBoolean("ear_speak", true)) }
+    var tilt by remember { mutableFloatStateOf(sp.getFloat("tilt", 7f)) }
+    var voice by remember { mutableStateOf(sp.getString("voice", "UK") ?: "UK") }
+    var batterySaver by remember { mutableStateOf(sp.getBoolean("battery_saver", true)) }
     var showReset by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -91,17 +92,17 @@ fun SettingsScreen(prefs: Prefs, version: String, goBack: () -> Unit) {
             SettingsGroup("Practice") {
                 SwitchRow("Motion gestures", "Tilt and shake to control the cards", gestures) {
                     gestures = it
-                    prefs.gestures = it
+                    sp.edit().putBoolean("gestures", it).apply()
                 }
                 SwitchRow("Speak when phone is at your ear", "Uses the proximity sensor", earSpeak) {
                     earSpeak = it
-                    prefs.earSpeak = it
+                    sp.edit().putBoolean("ear_speak", it).apply()
                 }
                 Text("How far to tilt: " + if (tilt < 6.5f) "a little" else if (tilt < 8f) "normal" else "a lot")
                 Slider(
                     value = tilt,
                     onValueChange = { tilt = it },
-                    onValueChangeFinished = { prefs.tilt = tilt },
+                    onValueChangeFinished = { sp.edit().putFloat("tilt", tilt).apply() },
                     valueRange = 5f..9f,
                     enabled = gestures
                 )
@@ -114,7 +115,7 @@ fun SettingsScreen(prefs: Prefs, version: String, goBack: () -> Unit) {
                             selected = voice == v,
                             onClick = {
                                 voice = v
-                                prefs.voice = v
+                                sp.edit().putString("voice", v).apply()
                             },
                             label = { Text("$v English") }
                         )
@@ -125,7 +126,7 @@ fun SettingsScreen(prefs: Prefs, version: String, goBack: () -> Unit) {
             SettingsGroup("Battery") {
                 SwitchRow("Battery saver", "Slower sensor updates when battery is under 15%", batterySaver) {
                     batterySaver = it
-                    prefs.batterySaver = it
+                    sp.edit().putBoolean("battery_saver", it).apply()
                 }
             }
 

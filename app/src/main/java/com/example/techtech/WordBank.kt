@@ -5,8 +5,7 @@ import org.json.JSONObject
 
 class Topic(val name: String, val keywords: List<String>, val words: List<WordCard>)
 
-// all the words live in assets/words.json
-// the file is only read once, after that the list stays in memory
+// words are in assets/words.json, loaded once
 object WordBank {
 
     private var topics: List<Topic>? = null
@@ -50,7 +49,7 @@ object WordBank {
         return result
     }
 
-    // topic with the most matching keywords wins, null if nothing matches at all
+    // most matching keywords wins
     fun findTopic(topics: List<Topic>, text: String): Topic? {
         val t = text.lowercase().trim()
         val words = t.split(Regex("[^\\p{L}0-9]+")).filter { it.isNotEmpty() }
@@ -76,7 +75,6 @@ object WordBank {
         return best
     }
 
-    // random words from the topic, skips words that are already saved
     fun pickWords(topic: Topic, count: Int, saved: Set<String>): List<WordCard> {
         return topic.words.filter { !saved.contains(it.word.lowercase()) }.shuffled().take(count)
     }

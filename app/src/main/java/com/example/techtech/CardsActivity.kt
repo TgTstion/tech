@@ -70,20 +70,18 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-// what the sensors should do, null while the screen is paused (= sensors off)
+// null when the screen is paused -> no sensors
 data class SensorConfig(val gestures: Boolean, val earSpeak: Boolean, val tilt: Float, val slow: Boolean)
 
 class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private lateinit var prefs: Prefs
     private val sensorConfig = mutableStateOf<SensorConfig?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        prefs = Prefs(this)
         tts = TextToSpeech(this, this)
 
         val mode = intent.getStringExtra("mode") ?: "all"
@@ -104,14 +102,14 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    // sensors only run while the screen is actually visible
     override fun onResume() {
         super.onResume()
+        val sp = getSharedPreferences("settings", MODE_PRIVATE)
         sensorConfig.value = SensorConfig(
-            gestures = prefs.gestures,
-            earSpeak = prefs.earSpeak,
-            tilt = prefs.tilt,
-            slow = prefs.batterySaver && isBatteryLow()
+            sp.getBoolean("gestures", true),
+            sp.getBoolean("ear_speak", true),
+            sp.getFloat("tilt", 7f),
+            sp.getBoolean("battery_saver", true) && isBatteryLow()
         )
     }
 
@@ -120,7 +118,6 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         super.onPause()
     }
 
-    // ACTION_BATTERY_CHANGED is a sticky broadcast so we can just read the last value
     private fun isBatteryLow(): Boolean {
         val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return false
         val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -133,7 +130,8 @@ class CardsActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = if (prefs.voice == "US") Locale.US else Locale.UK
+            val voice = getSharedPreferences("settings", MODE_PRIVATE).getString("voice", "UK")
+            tts?.language = if (voice == "US") Locale.US else Locale.UK
             ttsReady = true
         }
     }
@@ -190,7 +188,7 @@ fun CardsScreen(
         scope.launch(Dispatchers.IO) { DBHelper.get(context).updateStatus(c.id, "learned") }
     }
 
-    // card goes to the end of the list so it comes up again this round
+    // put it at the end so it comes again
     fun markRepeat() {
         if (index >= cards.size) return
         val c = cards.removeAt(index)
@@ -208,7 +206,6 @@ fun CardsScreen(
         Toast.makeText(context, "Shuffled", Toast.LENGTH_SHORT).show()
     }
 
-    // re-registers when the config changes (settings, pause/resume)
     DisposableEffect(config) {
         if (config == null) return@DisposableEffect onDispose { }
 
@@ -258,7 +255,6 @@ fun CardsScreen(
         }
 
         if (config.gestures && accelerometer != null) {
-            // battery saver: NORMAL is slower than UI, tilting still works just a bit less snappy
             val delay = if (config.slow) SensorManager.SENSOR_DELAY_NORMAL else SensorManager.SENSOR_DELAY_UI
             sensorManager.registerListener(listener, accelerometer, delay)
         }

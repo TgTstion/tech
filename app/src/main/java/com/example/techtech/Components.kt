@@ -41,8 +41,6 @@ import com.example.techtech.ui.theme.InformalColor
 import com.example.techtech.ui.theme.NeutralColor
 import com.example.techtech.ui.theme.SlangColor
 
-// small composables that are used on more than one screen
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
@@ -136,7 +134,6 @@ fun WordCardView(card: WordCard) {
     }
 }
 
-// icon with a small label under it, used for the actions on the cards screen
 @Composable
 fun ActionButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -164,7 +161,7 @@ fun EmptyState(text: String, buttonText: String? = null, onClick: () -> Unit = {
     }
 }
 
-// pop up before doing something that can't be undone (deleting etc)
+// asks before deleting stuff
 @Composable
 fun ConfirmDialog(title: String, text: String, confirmText: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(

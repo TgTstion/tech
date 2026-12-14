@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        loadStats() // numbers change after practising
+        loadStats()
     }
 
     private fun loadStats() {
@@ -123,7 +123,6 @@ fun MainScreen(savedCount: Int, learnedCount: Int, onSaved: () -> Unit) {
     val checked = remember { mutableStateListOf<String>() }
     var topicNames by remember { mutableStateOf(listOf<String>()) }
 
-    // topic names for the chips, read from the json file in the background
     LaunchedEffect(Unit) {
         topicNames = withContext(Dispatchers.IO) { WordBank.getTopics(context).map { it.name } }
     }
