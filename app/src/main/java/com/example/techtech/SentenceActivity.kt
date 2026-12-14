@@ -45,7 +45,6 @@ import com.example.techtech.ui.theme.NeutralColor
 import com.example.techtech.ui.theme.SlangColor
 import com.example.techtech.ui.theme.TechtechTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -76,6 +75,7 @@ fun SentenceScreen(cardId: Long, word: String, example: String, goBack: () -> Un
     var sentence by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var problems by remember { mutableStateOf<List<String>?>(null) }
+    var checkedOnline by remember { mutableStateOf(true) }
     var history by remember { mutableStateOf(listOf<SentenceAttempt>()) }
 
     LaunchedEffect(cardId) {
@@ -117,9 +117,12 @@ fun SentenceScreen(cardId: Long, word: String, example: String, goBack: () -> Un
                 onClick = {
                     scope.launch {
                         checking = true
-                        delay(500)
                         val text = sentence.trim()
-                        val result = SentenceChecker.check(text, word)
+                        val rules = SentenceChecker.check(text, word)
+                        val online = withContext(Dispatchers.IO) { GrammarCheck.check(text) }
+                        // languagetool already checks capital letters so dont show those twice
+                        val result = if (online == null) rules else rules.filter { !it.contains("capital") } + online
+                        checkedOnline = online != null
                         history = withContext(Dispatchers.IO) {
                             DBHelper.get(context).addSentence(cardId, text, result.size)
                             DBHelper.get(context).getSentences(cardId)
@@ -143,7 +146,7 @@ fun SentenceScreen(cardId: Long, word: String, example: String, goBack: () -> Un
             val p = problems
             if (p != null && !checking) {
                 Spacer(Modifier.height(16.dp))
-                ResultCard(p)
+                ResultCard(p, checkedOnline)
             }
 
             if (history.isNotEmpty()) {
@@ -175,7 +178,7 @@ fun HistoryRow(h: SentenceAttempt) {
 }
 
 @Composable
-fun ResultCard(problems: List<String>) {
+fun ResultCard(problems: List<String>, online: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = if (problems.isEmpty()) GoodGreen else AntiRed)
@@ -183,7 +186,7 @@ fun ResultCard(problems: List<String>) {
         Column(modifier = Modifier.padding(16.dp)) {
             if (problems.isEmpty()) {
                 Text("Looks good!", color = NeutralColor, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                Text("Nice one, you used the word correctly.", color = Color.Black)
+                Text("No mistakes found, nice one!", color = Color.Black)
             } else {
                 Text("Things to fix:", fontWeight = FontWeight.Bold, color = SlangColor, fontSize = 18.sp)
                 for (s in problems) {
@@ -193,11 +196,17 @@ fun ResultCard(problems: List<String>) {
                     }
                 }
             }
+            Text(
+                if (online) "Spelling and grammar checked with LanguageTool" else "No internet, only a basic check was done",
+                fontSize = 12.sp,
+                color = Color.DarkGray,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }
 
-// TODO real grammar check with an API, for now just some basic rules
+// basic rules, used together with GrammarCheck (or alone when offline)
 object SentenceChecker {
 
     fun check(sentence: String, word: String): List<String> {
